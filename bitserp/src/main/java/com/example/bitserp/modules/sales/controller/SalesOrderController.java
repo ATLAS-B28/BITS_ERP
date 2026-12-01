@@ -78,7 +78,7 @@ public class SalesOrderController {
     public ResponseEntity<ApiResponse<SalesOrderResponse>> dispatchOrder(
             @PathVariable UUID id
     ) {
-        return ResponseEntity.ok(ApiResponse.ok(salesOrderService.updateStatus(id, SalesOrderStatus.DISPATCHED)));
+        return ResponseEntity.ok(ApiResponse.ok(salesOrderService.dispatchOrder(id)));
     }
 
     @PatchMapping("/orders/{id}/deliver")
@@ -86,7 +86,7 @@ public class SalesOrderController {
     public ResponseEntity<ApiResponse<SalesOrderResponse>> deliverOrder(
             @PathVariable UUID id
     ) {
-        return ResponseEntity.ok(ApiResponse.ok(salesOrderService.updateStatus(id, SalesOrderStatus.DELIVERED)));
+        return ResponseEntity.ok(ApiResponse.ok(salesOrderService.deliverOrder(id)));
     }
 
     @PatchMapping("/orders/{id}/cancel")

@@ -14,8 +14,9 @@ public interface PurchaseOrderRepository extends JpaRepository<PurchaseOrder, UU
     List<PurchaseOrder> findByStatus(PurchaseOrderStatus status);
     List<PurchaseOrder> findByVendorId(UUID vendorId);
     List<PurchaseOrder> findByRaisedById(UUID userId);
-    @Query("SELECT COALESCE(SUM(COALESCE(p.subtotal, p.totalAmount) + COALESCE(p.taxTotal, 0)), 0)" +
-            " FROM PurchaseOrder p WHERE p.budget.id = :budgetId " +
-            "AND p.status = com.example.bitserp.modules.procurement.entity.PurchaseOrderStatus.APPROVED")
+    @Query("select coalesce(sum(coalesce(p.subtotal, p.totalAmount) + coalesce(p.taxTotal, 0)), 0) " +
+            "from PurchaseOrder p where p.budget.id = :budgetId and p.status in (" +
+            "com.example.bitserp.modules.procurement.entity.PurchaseOrderStatus.SUBMITTED, " +
+            "com.example.bitserp.modules.procurement.entity.PurchaseOrderStatus.APPROVED)")
     BigDecimal sumCommitted(@Param("budgetId") Integer budgetId);
 }

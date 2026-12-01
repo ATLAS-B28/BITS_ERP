@@ -86,8 +86,9 @@ public class PurchaseOrderController {
     @PatchMapping("/orders/{id}/receive")
     @PreAuthorize("hasAnyRole('ADMIN','PROC_MANAGER','PROC_EMPLOYEE')")
     public ResponseEntity<ApiResponse<PurchaseOrderResponse>> receivePO(
-            @PathVariable UUID id
+            @PathVariable UUID id,
+            @RequestBody Map<String, Integer> body
             ) {
-        return ResponseEntity.ok(ApiResponse.ok(purchaseOrderService.receivePO(id)));
+        return ResponseEntity.ok(ApiResponse.ok(purchaseOrderService.receivePO(id, body.get("locationId"))));
     }
 }

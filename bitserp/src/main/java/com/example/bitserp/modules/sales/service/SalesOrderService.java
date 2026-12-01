@@ -157,20 +157,13 @@ public class SalesOrderService {
                 StockMovement stockMovement = new StockMovement();
                 stockMovement.setProduct(item.getProduct());
                 stockMovement.setLocation(inv.getLocation());
-                stockMovement.setChangeQty(inv.getQuantity());
+                stockMovement.setChangeQty(-inv.getQuantity());
                 stockMovement.setReason("sale");
                 stockMovement.setReferenceId(order.getId());
                 stockMovementRepository.save(stockMovement);
             }
         });
         order.setStatus(SalesOrderStatus.CONFIRMED);
-
-        ledgerService.recordCredit(
-                order.getTotalAmount(),
-                "sales_order",
-                order.getId(),
-                "Sales order confirmed: " + order.getId()
-        );
 
         return toResponse(salesOrderRepository.save(order));
     }
@@ -234,6 +227,29 @@ public class SalesOrderService {
         order.setStatus(SalesOrderStatus.CANCELLED);
         order.setCancellationReason(reason);
         return toResponse(salesOrderRepository.save(order));
+    }
+
+    @Transactional
+    public SalesOrderResponse dispatchOrder(UUID id) {
+        SalesOrder o = getOrderEntity(id);
+        if(o.getStatus() != SalesOrderStatus.CONFIRMED) {
+            throw new IllegalStateException("Order is not delivered");
+        }
+        o.setStatus(SalesOrderStatus.DISPATCHED);
+        return toResponse(salesOrderRepository.save(o));
+    }
+
+    @Transactional
+    public SalesOrderResponse deliverOrder(UUID id) {
+        SalesOrder o = getOrderEntity(id);
+        if(o.getStatus() != SalesOrderStatus.DISPATCHED && o.getStatus() != SalesOrderStatus.CONFIRMED) {
+            throw new IllegalStateException("Order is not delivered");
+        }
+        o.setStatus(SalesOrderStatus.DELIVERED);
+        BigDecimal amount = o.getGrandTotal() != null ? o.getGrandTotal() : o.getTotalAmount();
+        ledgerService.recordCredit(amount, "sales_order", o.getId(),
+                "Sales order delivered: " + o.getCustomer().getName());
+        return toResponse(salesOrderRepository.save(o));
     }
 
     private SalesOrder getOrderEntity(UUID id) {

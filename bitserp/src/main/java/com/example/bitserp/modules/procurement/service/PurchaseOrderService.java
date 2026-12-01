@@ -1,5 +1,6 @@
 package com.example.bitserp.modules.procurement.service;
 
+import com.example.bitserp.modules.finance.service.BudgetService;
 import com.example.bitserp.modules.finance.service.CurrencyService;
 import com.example.bitserp.modules.finance.service.LedgerService;
 import com.example.bitserp.modules.finance.service.TaxService;
@@ -17,14 +18,18 @@ import com.example.bitserp.modules.procurement.entity.PurchaseOrderStatus;
 import com.example.bitserp.modules.procurement.entity.Vendor;
 import com.example.bitserp.modules.procurement.repository.PurchaseOrderRepository;
 import com.example.bitserp.modules.procurement.repository.VendorRepository;
+import com.example.bitserp.shared.entity.Location;
 import com.example.bitserp.shared.entity.User;
 import com.example.bitserp.shared.exception.ResourceNotException;
+import com.example.bitserp.shared.repository.LocationRepository;
 import com.example.bitserp.shared.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -42,6 +47,8 @@ public class PurchaseOrderService {
     private final LedgerService ledgerService;
     private final TaxService taxService;
     private final CurrencyService currencyService;
+    private final BudgetService budgetService;
+    private final LocationRepository locationRepository;
 
     @Transactional
     public PurchaseOrderResponse createPO(PurchaseOrderRequest purchaseOrderRequest, String userEmail) {
@@ -55,6 +62,7 @@ public class PurchaseOrderService {
         po.setVendor(vendor);
         po.setStatus(PurchaseOrderStatus.DRAFT);
         po.setRaisedBy(raisedBy);
+        po.setBudget(budgetService.requireUsable(purchaseOrderRequest.getBudgetId(), LocalDate.now()));
         po.setCurrency(purchaseOrderRequest.getCurrency() != null
         ? purchaseOrderRequest.getCurrency() :  "INR");
         po.setTdsCategory(purchaseOrderRequest.getTdsCategory() != null
@@ -152,6 +160,10 @@ public class PurchaseOrderService {
         if(po.getStatus() != PurchaseOrderStatus.DRAFT) {
             throw new IllegalStateException("Only DRAFT purchase orders can be created");
         }
+        if(po.getBudget() == null) {
+            throw new IllegalStateException("Link a budget before submitting purchase order");
+        }
+        budgetService.checkAvailable(po.getBudget().getId(), costOf(po), LocalDate.now());
 
         po.setStatus(PurchaseOrderStatus.SUBMITTED);
         return toResponse(purchaseOrderRepository.save(po));
@@ -164,9 +176,13 @@ public class PurchaseOrderService {
         if(po.getStatus() != PurchaseOrderStatus.SUBMITTED) {
             throw new IllegalStateException("Only SUBMITTED purchase orders can be approved");
         }
+        if(po.getBudget() == null) {
+            throw new IllegalStateException("This PO has no budget linked");
+        }
         User approver = userRepository.findByEmail(approverEmail)
                 .orElseThrow(() -> new ResourceNotException("User not found" + approverEmail));
 
+       budgetService.checkStillCovered(po.getBudget().getId(), LocalDate.now());
         po.setStatus(PurchaseOrderStatus.APPROVED);
         po.setApprovedBy(approver);
 
@@ -231,33 +247,57 @@ public class PurchaseOrderService {
     }
 
     @Transactional
-    public PurchaseOrderResponse receivePO(UUID id) {
+    public PurchaseOrderResponse receivePO(UUID id, Integer locationId) {
         PurchaseOrder po = purchaseOrderRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotException("Purchase Order not found" + id));
         if(po.getStatus() != PurchaseOrderStatus.APPROVED) {
             throw new IllegalStateException("Only APPROVED purchase orders can be received");
         }
 
+        if (locationId == null) {
+            throw new IllegalArgumentException("Select the warehouse that is receiving the goods");
+        }
+
+        Location loc = locationRepository.findById(locationId)
+                        .orElseThrow(() -> new ResourceNotException("Location not found" + locationId));
+
+        if (!"warehouse".equals(loc.getType())) {
+            throw new IllegalArgumentException("Stock can only be received into a warehouse");
+        }
+
         po.getItems().forEach(item -> {
-            List<Inventory> inventoryList = inventoryRepository.findByProductId(item.getProduct().getId());
-
-            if(!inventoryList.isEmpty()) {
-                Inventory inv = inventoryList.getFirst();
-                inv.setQuantity(inv.getQuantity() + item.getQuantity());
-                inventoryRepository.save(inv);
-                StockMovement movement = new StockMovement();
-                movement.setProduct(item.getProduct());
-                movement.setLocation(inv.getLocation());
-                movement.setChangeQty(item.getQuantity());
-                movement.setReason("purchase_order");
-                movement.setReferenceId(po.getId());
-
-                stockMovementRepository.save(movement);
-            }
-
+            if ("SERVICE".equals(item.getProduct().getItemType())) return;
+            Inventory inv = inventoryRepository
+                    .findByProductIdAndLocationId(item.getProduct().getId(), locationId)
+                            .orElseGet(() -> {
+                                Inventory inventory = new Inventory();
+                                inventory.setProduct(item.getProduct());
+                                inventory.setLocation(loc);
+                                inventory.setQuantity(0);
+                                inventory.setReorderLevel(10);
+                                return inventory;
+                            });
+            inv.setQuantity(inv.getQuantity() + item.getQuantity());
+            inventoryRepository.save(inv);
+            StockMovement movement = new StockMovement();
+            movement.setProduct(item.getProduct());
+            movement.setLocation(loc);
+            movement.setChangeQty(item.getQuantity());
+            movement.setReason("purchase_order");
+            movement.setReferenceId(po.getId());
+            stockMovementRepository.save(movement);
         });
 
+        po.setReceivedAt(OffsetDateTime.now());
         po.setStatus(PurchaseOrderStatus.RECEIVED);
+
+        if(po.getBudget() != null) {
+            budgetService.recordSpend(po.getBudget().getId(), costOf(po),
+                    po.getReceivedAt().toLocalDate(), po.getId());
+        }
+
+        ledgerService.recordDebit(payableOf(po), "purchase_order", po.getId(),
+                "PO received: " + po.getVendor().getName());
 
         return toResponse(purchaseOrderRepository.save(po));
     }
@@ -275,29 +315,26 @@ public class PurchaseOrderService {
                 .toList();
 
         return new PurchaseOrderResponse(
-                po.getId(),                    // UUID id
-                po.getVendor().getName(),      // String vendorName
-                po.getStatus(),                // PurchaseOrderStatus
-                po.getSubtotal(),              // BigDecimal subtotal
-                po.getTotalAmount(),           // BigDecimal totalAmount
-                po.getGrandTotal(),            // BigDecimal grandTotal
-                po.getCgstAmount(),            // BigDecimal cgstAmount
-                po.getSgstAmount(),            // BigDecimal sgstAmount
-                po.getIgstAmount(),            // BigDecimal igstAmount
-                po.getTdsAmount(),             // BigDecimal tdsAmount
-                po.getTaxTotal(),              // BigDecimal taxTotal
-                po.getCurrency(),              // String currency
-                po.getExchangeRate(),          // BigDecimal exchangeRate
-                po.getIsInterstate(),          // Boolean isInterstate
-                po.getTdsCategory(),           // String tdsCategory
-                po.getCancellationReason(),    // String cancellationReason
-                po.getRaisedBy() != null
-                        ? po.getRaisedBy().getEmail() : null,    // String raisedBy
-                po.getApprovedBy() != null
-                        ? po.getApprovedBy().getEmail() : null,  // String approvedBy
-                itemResponses,                 // List<PurchaseOrderItemResponse>
-                po.getCreatedAt()              // OffsetDateTime createdAt
+                po.getId(), po.getVendor().getName(), po.getStatus(),                // PurchaseOrderStatus
+                po.getSubtotal(), po.getTotalAmount(), po.getGrandTotal(),            // BigDecimal grandTotal
+                po.getCgstAmount(), po.getSgstAmount(), po.getIgstAmount(),            // BigDecimal igstAmount
+                po.getTdsAmount(), po.getTaxTotal(),              // BigDecimal taxTotal
+                po.getCurrency(), po.getExchangeRate(), po.getIsInterstate(),          // Boolean isInterstate
+                po.getTdsCategory(), po.getCancellationReason(),    // String cancellationReason
+                po.getBudget() != null ? po.getBudget().getId() :  null,
+                po.getBudget() != null ? po.getBudget().getName() : null,
+                po.getRaisedBy() != null ? po.getRaisedBy().getEmail() : null,    // String raisedBy
+                po.getApprovedBy() != null ? po.getApprovedBy().getEmail() : null,  // String approvedBy
+                itemResponses, po.getCreatedAt());
+    }
 
-                );
+    private BigDecimal costOf(PurchaseOrder po) {
+        BigDecimal sub = po.getSubtotal() != null ? po.getSubtotal() : po.getTotalAmount();
+        BigDecimal tax = po.getTaxTotal() != null ? po.getTaxTotal() : BigDecimal.ZERO;
+        return sub.add(tax);
+    }
+
+    private BigDecimal payableOf(PurchaseOrder po) {
+        return po.getGrandTotal() != null ? po.getGrandTotal() : costOf(po);
     }
 }

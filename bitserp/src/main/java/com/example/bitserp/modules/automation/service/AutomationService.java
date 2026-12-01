@@ -1,5 +1,7 @@
 package com.example.bitserp.modules.automation.service;
 
+import com.example.bitserp.modules.finance.entity.Budget;
+import com.example.bitserp.modules.finance.service.BudgetService;
 import com.example.bitserp.modules.inventory.entity.Inventory;
 import com.example.bitserp.modules.procurement.entity.PurchaseOrder;
 import com.example.bitserp.modules.procurement.entity.PurchaseOrderItem;
@@ -13,8 +15,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 @Slf4j
@@ -27,6 +31,7 @@ public class AutomationService {
     private final PurchaseOrderRepository purchaseOrderRepository;
     private final VendorRepository vendorRepository;
     private final PurchaseOrderService purchaseOrderService;
+    private final BudgetService budgetService;
 
     @Transactional
     public void checkAndTriggerAutoPO(Inventory inventory) {
@@ -76,6 +81,17 @@ public class AutomationService {
             po.setVendor(vendor);
             po.setStatus(PurchaseOrderStatus.DRAFT);
             PurchaseOrderItem item = new PurchaseOrderItem();
+            Optional<Budget> budget = budgetService.findDefaultBudget("PRPCUREMENT", LocalDate.now());
+            if(budget.isEmpty()) {
+                notifyManagers(
+                        "Auto PO skipped",
+                        "Low stock on " + inventory.getProduct().getName()
+                        + " but no active procurement budget has funds. Create or adjust a budget.",
+                        "WARNING", null
+                );
+                return;
+            }
+            po.setBudget(budget.get());
             item.setPurchaseOrder(po);
             item.setProduct(inventory.getProduct());
             item.setQuantity(orderQty);

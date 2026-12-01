@@ -199,6 +199,14 @@ public class BudgetService {
         utilizationRepository.save(u);
     }
 
+    @Transactional(readOnly = true)
+    public void checkStillCovered(Integer budgetId, LocalDate date) {
+        Budget b = requireUsable(budgetId, date);
+        if(availableOf(b).signum() < 0) {
+            throw new IllegalArgumentException("Budget '" + b.getName() + "' is not approved yet");
+        }
+    }
+
     // ── helpers ─────────────────────────────────────────
 
     private BigDecimal availableOf(Budget b) {
