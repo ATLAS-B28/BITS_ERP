@@ -12,24 +12,26 @@ import java.util.UUID;
 @Getter
 @AllArgsConstructor
 public class PurchaseOrderResponse {
-    UUID id;
-    String vendorName;
-    PurchaseOrderStatus status;
-    BigDecimal subtotal;
-    BigDecimal totalAmount;
-    BigDecimal grandTotal;
-    BigDecimal cgstAmount;
-    BigDecimal sgstAmount;
-    BigDecimal igstAmount;
-    BigDecimal tdsAmount;
-    BigDecimal taxTotal;
-    String currency;
-    BigDecimal exchangeRate;
-    Boolean isInterstate;
-    String tdsCategory;
-    String cancellationReason;
-    String raisedBy;
-    String approvedBy;
-    List<PurchaseOrderItemResponse> items;  // ← items is 19th
-    OffsetDateTime createdAt;
+    private UUID id;
+    private String vendorName;
+    private PurchaseOrderStatus status;
+    private BigDecimal subtotal;
+    private BigDecimal totalAmount;
+    private BigDecimal grandTotal;
+    private BigDecimal cgstAmount;
+    private BigDecimal sgstAmount;
+    private BigDecimal igstAmount;
+    private BigDecimal tdsAmount;
+    private BigDecimal taxTotal;
+    private String currency;
+    private BigDecimal exchangeRate;
+    private Boolean isInterstate;
+    private String tdsCategory;
+    private String cancellationReason;
+    private Integer budgetId;
+    private String BudgetName;
+    private String raisedBy;
+    private String approvedBy;
+    private List<PurchaseOrderItemResponse> items;
+    private OffsetDateTime createdAt;
 };

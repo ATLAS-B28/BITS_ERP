@@ -24,4 +24,5 @@ public class BudgetRequest {
     private LocalDate periodStart;
     @NotNull
     private LocalDate periodEnd;
+    private Integer categoryId;
 }

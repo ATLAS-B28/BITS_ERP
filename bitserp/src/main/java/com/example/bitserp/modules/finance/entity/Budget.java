@@ -27,8 +27,9 @@ public class Budget {
     @Column(nullable = false, length = 30)
     private String module;
 
-    @Column(length = 80)
-    private String category;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "category_id")
+    private ExpenseCategory category;
 
     @Column(name = "allocated_amount", nullable = false, precision = 14, scale = 2)
     private BigDecimal allocatedAmount;

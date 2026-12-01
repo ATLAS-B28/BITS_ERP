@@ -12,9 +12,11 @@ public class BudgetResponse {
     private Integer id;
     private String name;
     private String module;
-    private String category;
+    private Integer categoryId;
+    private String categoryName;
     private BigDecimal allocatedAmount;
     private BigDecimal spentAmount;
+    private BigDecimal committedAmount;
     private BigDecimal remainingAmount;
     private LocalDate periodStart;
     private LocalDate periodEnd;

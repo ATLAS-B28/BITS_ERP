@@ -1,12 +1,18 @@
 package com.example.bitserp.modules.finance.service;
 
+import com.example.bitserp.modules.finance.dto.BudgetOptionResponse;
 import com.example.bitserp.modules.finance.dto.BudgetRequest;
 import com.example.bitserp.modules.finance.dto.BudgetResponse;
 import com.example.bitserp.modules.finance.dto.BudgetStatusResponse;
 import com.example.bitserp.modules.finance.entity.Budget;
+import com.example.bitserp.modules.finance.entity.BudgetRevision;
 import com.example.bitserp.modules.finance.entity.BudgetUtilization;
+import com.example.bitserp.modules.finance.entity.ExpenseCategory;
 import com.example.bitserp.modules.finance.repository.BudgetRepository;
+import com.example.bitserp.modules.finance.repository.BudgetRevisionRepository;
 import com.example.bitserp.modules.finance.repository.BudgetUtilizationRepository;
+import com.example.bitserp.modules.finance.repository.ExpenseCategoryRepository;
+import com.example.bitserp.modules.procurement.repository.PurchaseOrderRepository;
 import com.example.bitserp.shared.entity.User;
 import com.example.bitserp.shared.exception.ResourceNotException;
 import com.example.bitserp.shared.repository.UserRepository;
@@ -18,6 +24,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -26,138 +33,187 @@ import java.util.stream.Collectors;
 public class BudgetService {
 
     private final BudgetRepository budgetRepository;
-    private final BudgetUtilizationRepository budgetUtilizationRepository;
+    private final BudgetUtilizationRepository utilizationRepository;
+    private final BudgetRevisionRepository revisionRepository;
+    private final ExpenseCategoryRepository categoryRepository;
+    private final PurchaseOrderRepository purchaseOrderRepository;
     private final UserRepository userRepository;
 
-    public BudgetResponse createBudget(BudgetRequest budgetRequest, String creatorEmail) {
-        User creator = userRepository.findByEmail(creatorEmail)
-                .orElseThrow(() -> new ResourceNotException("User Not Found"));
-        Budget budget = new Budget();
-        budget.setName(budgetRequest.getName());
-        budget.setModule(budgetRequest.getModule());
-        budget.setCategory(budgetRequest.getCategory());
-        budget.setAllocatedAmount(budgetRequest.getAllocatedAmount());
-        budget.setSpentAmount(BigDecimal.ZERO);
-        if(!budgetRequest.getPeriodEnd().isAfter(budgetRequest.getPeriodStart())) {
-            throw new ResourceNotException("Period End Date must be after Period Start Date");
-        }
-        budget.setPeriodStart(budgetRequest.getPeriodStart());
-        budget.setPeriodEnd(budgetRequest.getPeriodEnd());
-        budget.setStatus("DRAFT");
-        budget.setCreatedBy(creator);
-        return toResponse(budgetRepository.save(budget));
-    }
-
     @Transactional
-    public BudgetResponse approveBudget(Integer id, String approverEmail) {
-        Budget b = budgetRepository.findById(id).orElseThrow(() -> new ResourceNotException("Budget Not Found"));
-        if(!"DRAFT".equals(b.getStatus())) {
-            throw new IllegalStateException("Only DRAFT can be approved");
+    public BudgetResponse createBudget(BudgetRequest r, String email) {
+        if (!r.getPeriodEnd().isAfter(r.getPeriodStart())) {
+            throw new IllegalArgumentException("Period end must be after period start");
         }
-        User approver = userRepository.findByEmail(approverEmail)
-                .orElseThrow(() -> new ResourceNotException("User Not Found"));
+        User creator = userRepository.findByEmail(email)
+                .orElseThrow(() -> new ResourceNotException("User not found"));
 
-        boolean isAdmin = "ADMIN".equals(approver.getRole().getName());
-        if(budgetRepository.existsOverlappingActive(
-                b.getModule(), b.getPeriodStart(), b.getPeriodEnd()
-        )) {
-            throw new IllegalStateException("Budget Already Approved for Module: " + b.getModule() + " in this period" );
-        }
-        b.setStatus("ACTIVE");
-        b.setApprovedBy(approver);
-        return  toResponse(budgetRepository.save(b));
-    }
+        Budget b = new Budget();
+        b.setName(r.getName());
+        b.setModule(r.getModule());
+        b.setAllocatedAmount(r.getAllocatedAmount());
+        b.setSpentAmount(BigDecimal.ZERO);
+        b.setPeriodStart(r.getPeriodStart());
+        b.setPeriodEnd(r.getPeriodEnd());
+        b.setStatus("DRAFT");
+        b.setCreatedBy(creator);
 
-    @Transactional
-    public BudgetResponse closeBudget(Integer id) {      // also used to reject a draft
-        Budget b = budgetRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotException("Budget not found"));
-        if ("CLOSED".equals(b.getStatus())) {
-            throw new IllegalStateException("Budget is already closed");
+        if (r.getCategoryId() != null) {
+            ExpenseCategory c = categoryRepository.findById(r.getCategoryId())
+                    .orElseThrow(() -> new ResourceNotException("Category not found"));
+            if (!c.getModule().equalsIgnoreCase(r.getModule())) {
+                throw new IllegalArgumentException("Category does not belong to module " + r.getModule());
+            }
+            b.setCategory(c);
         }
-        b.setStatus("CLOSED");
         return toResponse(budgetRepository.save(b));
     }
 
     @Transactional(readOnly = true)
     public List<BudgetResponse> getAllBudgets() {
-        return budgetRepository.findAll()
-                .stream().map(this::toResponse).collect(Collectors.toList());
+        return budgetRepository.findAll().stream().map(this::toResponse).toList();
     }
 
     @Transactional(readOnly = true)
     public List<BudgetResponse> getBudgetsByModule(String module) {
-        return budgetRepository.findByModule(module)
-                .stream().map(this::toResponse).collect(Collectors.toList());
+        return budgetRepository.findByModule(module.toUpperCase()).stream().map(this::toResponse).toList();
     }
 
     @Transactional(readOnly = true)
-    public BudgetStatusResponse getBudgetStatus(String module) {
-        Budget budget = budgetRepository
-                .findActiveByModule(module, LocalDate.now())
-                .orElseThrow(() -> new ResourceNotException(
-                        "Active budget for module " + module + " does not exist"
-                ));
+    public List<BudgetOptionResponse> getUsable(String module) {
+        return budgetRepository.findUsable(module.toUpperCase(), LocalDate.now()).stream()
+                .map(b -> new BudgetOptionResponse(
+                        b.getId(), b.getName(),
+                        b.getCategory() != null ? b.getCategory().getName() : null,
+                        availableOf(b), b.getPeriodStart(), b.getPeriodEnd()))
+                .toList();
+    }
 
-        BigDecimal remaining = budget.getAllocatedAmount()
-                .subtract(budget.getSpentAmount());
-
-        double utilizationPercent = budget.getSpentAmount()
-                .divide(budget.getAllocatedAmount(), 4, RoundingMode.HALF_UP)
-                .multiply(BigDecimal.valueOf(100))
-                .doubleValue();
-
-        return new BudgetStatusResponse(
-                module,
-                budget.getAllocatedAmount(),
-                budget.getSpentAmount(),
-                remaining,
-                utilizationPercent,
-                budget.getStatus()
-        );
+    @Transactional(readOnly = true)
+    public Optional<Budget> findDefaultBudget(String module, LocalDate date) {
+        return budgetRepository.findUsable(module, date).stream()
+                .filter(b -> availableOf(b).signum() > 0)
+                .findFirst();
     }
 
     @Transactional
-    public void validateAndDeductBudget(String module, BigDecimal amount, UUID referenceId) {
-        Budget budget = budgetRepository
-                .findActiveByModule(module, LocalDate.now())
-                .orElse(null);
-
-        if(budget == null) return;
-
-        BigDecimal remaining = budget.getAllocatedAmount()
-                .subtract(budget.getSpentAmount());
-
-        if(amount.compareTo(remaining) > 0) {
-            //budget.setStatus("EXCEEDED");
-            //budgetRepository.save(budget);
-            throw new IllegalArgumentException(
-                    "PO amount exceeds remaining budget. Remaining: " + remaining
-            );
+    public BudgetResponse approveBudget(Integer id, String email) {
+        Budget b = budgetRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotException("Budget not found"));
+        if (!"DRAFT".equals(b.getStatus())) {
+            throw new IllegalStateException("Only DRAFT budgets can be approved");
         }
-
-        budget.setSpentAmount(budget.getSpentAmount().add(amount));
-        if(budget.getSpentAmount().compareTo(budget.getAllocatedAmount()) >= 0) {
-            budget.setStatus("EXCEEDED");
+        User approver = userRepository.findByEmail(email)
+                .orElseThrow(() -> new ResourceNotException("User not found"));
+        boolean admin = "ADMIN".equals(approver.getRole().getName());
+        if (!admin && b.getCreatedBy() != null && b.getCreatedBy().getId().equals(approver.getId())) {
+            throw new IllegalStateException("You cannot approve a budget you created");
         }
-        budgetRepository.save(budget);
-
-        BudgetUtilization util = new BudgetUtilization();
-        util.setBudget(budget);
-        util.setReferenceType("purchase_order");
-        util.setReferenceId(referenceId);
-        util.setAmount(amount);
-
-        budgetUtilizationRepository.save(util);
+        b.setStatus("ACTIVE");
+        b.setApprovedBy(approver);
+        return toResponse(budgetRepository.save(b));
     }
 
-    private BudgetResponse toResponse(Budget budget) {
-        BigDecimal remaining = budget.getAllocatedAmount().subtract(budget.getSpentAmount());
+    @Transactional
+    public BudgetResponse closeBudget(Integer id) {
+        Budget b = budgetRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotException("Budget not found"));
+        if ("CLOSED".equals(b.getStatus())) throw new IllegalStateException("Budget is already closed");
+        b.setStatus("CLOSED");
+        return toResponse(budgetRepository.save(b));
+    }
+
+    @Transactional
+    public BudgetResponse adjustBudget(Integer id, BigDecimal newAmount, String reason, String email) {
+        if (reason == null || reason.isBlank()) throw new IllegalArgumentException("Reason is required");
+        if (newAmount == null || newAmount.signum() <= 0) throw new IllegalArgumentException("Amount must be positive");
+        Budget b = budgetRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotException("Budget not found"));
+        if (!List.of("ACTIVE", "EXCEEDED").contains(b.getStatus())) {
+            throw new IllegalStateException("Only ACTIVE or EXCEEDED budgets can be adjusted");
+        }
+        User user = userRepository.findByEmail(email)
+                .orElseThrow(() -> new ResourceNotException("User not found"));
+
+        BudgetRevision rev = new BudgetRevision();
+        rev.setBudgetId(b.getId());
+        rev.setOldAmount(b.getAllocatedAmount());
+        rev.setNewAmount(newAmount);
+        rev.setReason(reason);
+        rev.setChangedBy(user.getId());
+        revisionRepository.save(rev);
+
+        b.setAllocatedAmount(newAmount);
+        b.setStatus(b.getSpentAmount().compareTo(newAmount) > 0 ? "EXCEEDED" : "ACTIVE");
+        return toResponse(budgetRepository.save(b));
+    }
+
+    // ── used by procurement ─────────────────────────────
+
+    @Transactional(readOnly = true)
+    public Budget requireUsable(Integer budgetId, LocalDate date) {
+        if (budgetId == null) throw new IllegalArgumentException("Select a budget for this PO");
+        Budget b = budgetRepository.findById(budgetId)
+                .orElseThrow(() -> new ResourceNotException("Budget not found"));
+        if (!"PROCUREMENT".equals(b.getModule())) {
+            throw new IllegalArgumentException("Budget '" + b.getName() + "' is not a procurement budget");
+        }
+        switch (b.getStatus()) {
+            case "DRAFT" -> throw new IllegalStateException("Budget '" + b.getName() + "' is not approved yet");
+            case "CLOSED" -> throw new IllegalStateException("Budget '" + b.getName() + "' is closed");
+            case "EXCEEDED" -> throw new IllegalStateException(
+                    "Budget '" + b.getName() + "' is exceeded. Ask finance to adjust it");
+            default -> { }
+        }
+        if (date.isBefore(b.getPeriodStart()) || date.isAfter(b.getPeriodEnd())) {
+            throw new IllegalStateException("Budget '" + b.getName() + "' does not cover " + date);
+        }
+        return b;
+    }
+
+    @Transactional(readOnly = true)
+    public void checkAvailable(Integer budgetId, BigDecimal cost, LocalDate date) {
+        Budget b = requireUsable(budgetId, date);
+        BigDecimal available = availableOf(b);
+        if (cost.compareTo(available) > 0) {
+            throw new IllegalArgumentException(
+                    "Exceeds budget '" + b.getName() + "'. Available: " + available);
+        }
+    }
+
+    @Transactional
+    public void recordSpend(Integer budgetId, BigDecimal cost, LocalDate receivedOn, UUID poId) {
+        Budget b = budgetRepository.findById(budgetId)
+                .orElseThrow(() -> new ResourceNotException("Budget not found"));
+        b.setSpentAmount(b.getSpentAmount().add(cost));
+        if (b.getSpentAmount().compareTo(b.getAllocatedAmount()) > 0) b.setStatus("EXCEEDED");
+        budgetRepository.save(b);
+
+        BudgetUtilization u = new BudgetUtilization();
+        u.setBudget(b);
+        u.setReferenceType("purchase_order");
+        u.setReferenceId(poId);
+        u.setAmount(cost);
+        if (receivedOn.isBefore(b.getPeriodStart()) || receivedOn.isAfter(b.getPeriodEnd())) {
+            u.setNote("Received outside budget period");
+        }
+        utilizationRepository.save(u);
+    }
+
+    // ── helpers ─────────────────────────────────────────
+
+    private BigDecimal availableOf(Budget b) {
+        return b.getAllocatedAmount().subtract(b.getSpentAmount())
+                .subtract(purchaseOrderRepository.sumCommitted(b.getId()));
+    }
+
+    private BudgetResponse toResponse(Budget b) {
+        BigDecimal committed = purchaseOrderRepository.sumCommitted(b.getId());
         return new BudgetResponse(
-                budget.getId(), budget.getName(), budget.getModule(),
-                budget.getCategory(), budget.getAllocatedAmount(),
-                budget.getSpentAmount(), remaining,
-                budget.getPeriodStart(), budget.getPeriodEnd(), budget.getStatus()
-        );
+                b.getId(), b.getName(), b.getModule(),
+                b.getCategory() != null ? b.getCategory().getId() : null,
+                b.getCategory() != null ? b.getCategory().getName() : null,
+                b.getAllocatedAmount(), b.getSpentAmount(), committed,
+                b.getAllocatedAmount().subtract(b.getSpentAmount()).subtract(committed),
+                b.getPeriodStart(), b.getPeriodEnd(), b.getStatus());
     }
 }

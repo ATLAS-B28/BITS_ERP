@@ -18,6 +18,9 @@ public class PurchaseOrderRequest {
     @NotEmpty
     private List<PurchaseOrderItemRequest> items;
 
+    @NotNull
+    private Integer budgetId;
+
     private String currency = "INR";
     private String tdsCategory = "goods";
 }

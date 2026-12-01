@@ -12,17 +12,7 @@ import java.util.Optional;
 public interface BudgetRepository extends JpaRepository<Budget, Integer> {
     List<Budget> findByModule(String module);
     List<Budget> findByStatus(String status);
-
-    @Query("SELECT b FROM Budget b WHERE b.module = :module " +
-            "AND b.status IN ('ACTIVE','EXCEEDED') " +
-            "AND b.periodStart <= :date AND b.periodEnd >= :date")
-    Optional<Budget> findActiveByModule(@Param("module") String module,
-                                        @Param("date") LocalDate date);
-
-    @Query("SELECT COUNT(b) > 0 FROM Budget b WHERE b.module = :module " +
-            "AND b.status IN ('ACTIVE','EXCEEDED') " +
-            "AND b.periodStart <= :end AND b.periodEnd >= :start")
-    boolean existsOverlappingActive(@Param("module") String module,
-                                    @Param("start") LocalDate start,
-                                    @Param("end") LocalDate end);
+    @Query("select b from Budget b where b.module = :module and b.status = 'ACTIVE' " +
+            "and b.periodStart <= :date and b.periodEnd >= :date order by b.name")
+    List<Budget> findUsable(@Param("module") String module, @Param("date") LocalDate date);
 }

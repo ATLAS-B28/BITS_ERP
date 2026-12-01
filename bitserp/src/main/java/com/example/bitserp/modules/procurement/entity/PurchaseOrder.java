@@ -1,5 +1,6 @@
 package com.example.bitserp.modules.procurement.entity;
 
+import com.example.bitserp.modules.finance.entity.Budget;
 import com.example.bitserp.shared.entity.BaseEntity;
 import com.example.bitserp.shared.entity.User;
 import jakarta.persistence.*;
@@ -76,4 +77,8 @@ public class PurchaseOrder extends BaseEntity {
 
     @Column(name = "is_interstate")
     private Boolean isInterstate = false;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "budget_id")
+    private Budget budget;
 }
