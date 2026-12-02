@@ -12,6 +12,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
+import java.time.YearMonth;
 import java.util.List;
 
 @RestController
@@ -37,9 +38,12 @@ public class FinanceController {
     }
 
     @GetMapping("/summary")
-    @PreAuthorize("hasAnyRole('ADMIN','FIN_MANAGER')")
-    public ResponseEntity<ApiResponse<FinanceSummaryResponse>> getSummary() {
-        return ResponseEntity.ok(ApiResponse.ok(ledgerService.getSummary()));
+    @PreAuthorize("hasAnyRole('ADMIN','FIN_MANAGER','FIN_EMPLOYEE')")
+    public ResponseEntity<ApiResponse<FinanceSummaryResponse>> getSummary(
+            @RequestParam(required = false) String month
+    ) {
+        YearMonth ym = (month == null || month.isBlank()) ? YearMonth.now() : YearMonth.parse(month);
+        return ResponseEntity.ok(ApiResponse.ok(ledgerService.getSummary(ym)));
     }
 
     @PostMapping("/projections/calculate")

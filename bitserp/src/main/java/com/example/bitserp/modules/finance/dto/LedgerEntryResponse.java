@@ -13,6 +13,7 @@ public class LedgerEntryResponse {
     private Integer id;
     private String type;
     private BigDecimal amount;
+    private String account;
     private String description;
     private String referenceType;
     private UUID referenceId;

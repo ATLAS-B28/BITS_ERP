@@ -296,8 +296,12 @@ public class PurchaseOrderService {
                     po.getReceivedAt().toLocalDate(), po.getId());
         }
 
-        ledgerService.recordDebit(payableOf(po), "purchase_order", po.getId(),
-                "PO received: " + po.getVendor().getName());
+        //ledgerService.recordDebit(payableOf(po), "purchase_order", po.getId(),
+          //      "PO received: " + po.getVendor().getName());
+
+        BigDecimal sub = po.getSubtotal() != null ? po.getSubtotal() : po.getTotalAmount();
+        ledgerService.record("DEBIT", "PURCHASES", sub, "purchase_order", po.getId(), "PO received: " + po.getVendor().getName());
+        ledgerService.record("DEBIT", "GST_INPUT", po.getTaxTotal(), "purchase_order", po.getId(), "Input GST");
 
         return toResponse(purchaseOrderRepository.save(po));
     }

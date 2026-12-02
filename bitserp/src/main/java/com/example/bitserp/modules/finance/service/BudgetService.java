@@ -216,12 +216,13 @@ public class BudgetService {
 
     private BudgetResponse toResponse(Budget b) {
         BigDecimal committed = purchaseOrderRepository.sumCommitted(b.getId());
+        BigDecimal available = b.getAllocatedAmount().subtract(b.getSpentAmount()).subtract(committed);
         return new BudgetResponse(
                 b.getId(), b.getName(), b.getModule(),
                 b.getCategory() != null ? b.getCategory().getId() : null,
                 b.getCategory() != null ? b.getCategory().getName() : null,
                 b.getAllocatedAmount(), b.getSpentAmount(), committed,
-                b.getAllocatedAmount().subtract(b.getSpentAmount()).subtract(committed),
+                available,
                 b.getPeriodStart(), b.getPeriodEnd(), b.getStatus());
     }
 }

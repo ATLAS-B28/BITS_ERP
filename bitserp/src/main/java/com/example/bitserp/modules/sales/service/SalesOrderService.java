@@ -247,8 +247,11 @@ public class SalesOrderService {
         }
         o.setStatus(SalesOrderStatus.DELIVERED);
         BigDecimal amount = o.getGrandTotal() != null ? o.getGrandTotal() : o.getTotalAmount();
-        ledgerService.recordCredit(amount, "sales_order", o.getId(),
-                "Sales order delivered: " + o.getCustomer().getName());
+        BigDecimal sub = o.getSubtotal() != null ? o.getSubtotal() : o.getTotalAmount();
+        ledgerService.record("CREDIT", "SALES_REVENUE", sub, "sales_order", o.getId(), "Delivered: " + o.getCustomer().getName());
+        ledgerService.record("CREDIT", "GST_OUTPUT", o.getTaxTotal(), "sales_order", o.getId(), "Output GST");
+//        ledgerService.recordCredit(amount, "sales_order", o.getId(),
+//                "Sales order delivered: " + o.getCustomer().getName());
         return toResponse(salesOrderRepository.save(o));
     }
 

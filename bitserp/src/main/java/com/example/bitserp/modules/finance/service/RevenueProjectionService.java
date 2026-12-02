@@ -21,9 +21,9 @@ public class RevenueProjectionService {
     private final SalesOrderRepository salesOrderRepository;
 
     public RevenueProjectionResponse projectNextMonth(int basisMonths) {
-        BigDecimal totalRevenue = salesOrderRepository.getTotalAmount();
-        BigDecimal avgMonthlyRevenue = totalRevenue
-                .divide(BigDecimal.valueOf(basisMonths), 2, RoundingMode.HALF_UP);
+        BigDecimal last = salesOrderRepository.findRevenueLastMonths(basisMonths);
+        BigDecimal avgMonthlyRevenue = last.divide(
+                BigDecimal.valueOf(basisMonths), 2, RoundingMode.HALF_UP);
         LocalDate nextMonth = LocalDate.now().plusMonths(1)
                 .withDayOfMonth(1);
         RevenueProjection projection = revenueProjectionRepository

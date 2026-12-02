@@ -33,12 +33,6 @@ public class BudgetController {
         return ResponseEntity.ok(ApiResponse.ok(budgetService.createBudget(request, email)));
     }
 
-    @GetMapping("/budgets")
-    @PreAuthorize("hasAnyRole('ADMIN','FIN_MANAGER','FIN_EMPLOYEE')")
-    public ResponseEntity<ApiResponse<List<BudgetResponse>>> getAll() {
-        return ResponseEntity.ok(ApiResponse.ok(budgetService.getAllBudgets()));
-    }
-
     @PatchMapping("/budgets/{id}/approve")
     @PreAuthorize("hasAnyRole('ADMIN','FIN_MANAGER')")
     public ResponseEntity<ApiResponse<BudgetResponse>> approveBudget(

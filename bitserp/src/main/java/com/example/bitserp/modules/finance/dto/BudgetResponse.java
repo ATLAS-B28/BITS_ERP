@@ -17,7 +17,8 @@ public class BudgetResponse {
     private BigDecimal allocatedAmount;
     private BigDecimal spentAmount;
     private BigDecimal committedAmount;
-    private BigDecimal remainingAmount;
+    private BigDecimal availableAmount;
+  //  private BigDecimal remainingAmount;
     private LocalDate periodStart;
     private LocalDate periodEnd;
     private String status;

@@ -25,6 +25,8 @@ public class LedgerEntry {
     @Column(nullable = false, precision = 14, scale = 2)
     private BigDecimal amount;
 
+    private String account = "OTHER";
+
     private String description;
 
     @Column(name = "reference_type", length = 30)
